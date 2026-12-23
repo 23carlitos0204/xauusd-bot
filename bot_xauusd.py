@@ -1,5 +1,5 @@
 import os, time, requests
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 import yfinance as yf
 import pandas as pd
@@ -30,6 +30,50 @@ def send(text):
             print("Error enviando:", e)
         time.sleep(3)
     return False
+
+def pct(x):
+    return f"{x:+.2f}%" if x is not None else "n/d"
+
+def evento_cercano():
+    try:
+        r = requests.get("https://nfs.faireconomy.media/ff_calendar_thisweek.json", timeout=20)
+        eventos = r.json()
+        ahora = datetime.now(timezone.utc)
+        for e in eventos:
+            if e.get("country") != "USD" or e.get("impact") != "High":
+                continue
+            try:
+                fecha = datetime.fromisoformat(e["date"])
+            except Exception:
+                continue
+            if fecha.tzinfo is None:
+                fecha = fecha.replace(tzinfo=timezone.utc)
+            if abs((fecha - ahora).total_seconds()) / 60 <= 30:
+                return e.get("title", "Evento")
+        return None
+    except Exception as ex:
+        print("Calendario error:", ex)
+        return None
+
+def cambio(ticker):
+    try:
+        d = yf.download(ticker, period="2d", interval="1h", progress=False)
+        if d.empty:
+            return None
+        if isinstance(d.columns, pd.MultiIndex):
+            d.columns = d.columns.get_level_values(0)
+        first, last = float(d["Close"].iloc[0]), float(d["Close"].iloc[-1])
+        return (last - first) / first * 100 if first else None
+    except Exception:
+        return None
+
+def fear_greed():
+    try:
+        r = requests.get("https://api.alternative.me/fng/?limit=1", timeout=20)
+        v = r.json()["data"][0]
+        return int(v["value"]), v["value_classification"]
+    except Exception:
+        return None, None
 
 def analizar(nombre, ticker):
     df = yf.download(ticker, period=PERIOD, interval=INTERVAL, progress=False)
@@ -81,13 +125,30 @@ def analizar(nombre, ticker):
             f"Hora NY: {hora}"
         )
 
+    ev = evento_cercano()
+    if ev:
+        print(f"{nombre}: evento cercano ({ev}), no se envia senal")
+        return
+
+    dxy = cambio("DX-Y.NYB")
+    tnx = cambio("^TNX")
+    nasdaq = cambio("^IXIC")
+    fg_val, fg_txt = fear_greed()
+
     tend_alc = price > float(last["ema200"]) and float(last["ema50"]) > float(last["ema200"])
     tend_baj = price < float(last["ema200"]) and float(last["ema50"]) < float(last["ema200"])
 
     cruce_alc = prev["ema9"] <= prev["ema21"] and last["ema9"] > last["ema21"]
     cruce_baj = prev["ema9"] >= prev["ema21"] and last["ema9"] < last["ema21"]
 
-    if cruce_alc and rsi > 50 and tend_alc and float(last["macdhist"]) > 0 and price < float(last["bb_up"]):
+    if nombre == "XAUUSD":
+        macro_ok_alc = (dxy is None or dxy <= 0.3) and (tnx is None or tnx <= 0.3)
+        macro_ok_baj = (dxy is None or dxy >= -0.3) and (tnx is None or tnx >= -0.3)
+    else:
+        macro_ok_alc = (nasdaq is None or nasdaq >= -0.5) and (fg_val is None or fg_val < 80)
+        macro_ok_baj = (nasdaq is None or nasdaq <= 0.5) and (fg_val is None or fg_val > 20)
+
+    if cruce_alc and rsi > 50 and tend_alc and float(last["macdhist"]) > 0 and price < float(last["bb_up"]) and macro_ok_alc:
         sl = price - 1.5 * atr
         tp = price + 3 * atr
         send(
@@ -98,9 +159,10 @@ def analizar(nombre, ticker):
             f"🛑 <b>Stop Loss</b> (salir si baja): {sl:.2f}\n"
             f"🎯 <b>Take Profit</b> (salir si sube): {tp:.2f}\n"
             f"📊 <b>Por qué:</b> cruce de medias al alza, RSI {rsi:.1f}, MACD positivo\n"
+            f"🌍 <b>Contexto:</b> DXY {pct(dxy)} | 10Y {pct(tnx)} | Nasdaq {pct(nasdaq)}\n"
             f"⏰ Hora NY: {hora}"
         )
-    elif cruce_baj and rsi < 50 and tend_baj and float(last["macdhist"]) < 0 and price > float(last["bb_lo"]):
+    elif cruce_baj and rsi < 50 and tend_baj and float(last["macdhist"]) < 0 and price > float(last["bb_lo"]) and macro_ok_baj:
         sl = price + 1.5 * atr
         tp = price - 3 * atr
         send(
@@ -111,6 +173,7 @@ def analizar(nombre, ticker):
             f"🛑 <b>Stop Loss</b> (salir si sube): {sl:.2f}\n"
             f"🎯 <b>Take Profit</b> (salir si baja): {tp:.2f}\n"
             f"📊 <b>Por qué:</b> cruce de medias a la baja, RSI {rsi:.1f}, MACD negativo\n"
+            f"🌍 <b>Contexto:</b> DXY {pct(dxy)} | 10Y {pct(tnx)} | Nasdaq {pct(nasdaq)}\n"
             f"⏰ Hora NY: {hora}"
         )
     else:
