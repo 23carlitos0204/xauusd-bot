@@ -69,13 +69,16 @@ def analizar(nombre, ticker):
     if atr <= 0 or pd.isna(rsi):
         return
 
+    hora = datetime.now(NY).strftime("%H:%M")
+
     if EVENT == "workflow_dispatch":
         send(
-            f"✅ <b>Prueba de conexión</b>\n"
+            f"✅ <b>PRUEBA DE CONEXIÓN</b>\n"
+            f"Esto NO es una señal, es solo una prueba.\n"
             f"Activo: {nombre}\n"
-            f"Precio: {price:.2f}\n"
+            f"Precio actual: {price:.2f}\n"
             f"RSI: {rsi:.1f} | MACD: {float(last['macdhist']):.2f}\n"
-            f"Hora NY: {datetime.now(NY).strftime('%H:%M')}"
+            f"Hora NY: {hora}"
         )
 
     tend_alc = price > float(last["ema200"]) and float(last["ema50"]) > float(last["ema200"])
@@ -85,14 +88,42 @@ def analizar(nombre, ticker):
     cruce_baj = prev["ema9"] >= prev["ema21"] and last["ema9"] < last["ema21"]
 
     if cruce_alc and rsi > 50 and tend_alc and float(last["macdhist"]) > 0 and price < float(last["bb_up"]):
-        send(f"🟢 <b>{nombre} COMPRA</b>\nPrecio: {price:.2f}\nSL: {price-1.5*atr:.2f}\nTP: {price+3*atr:.2f}\nRSI: {rsi:.1f}\nMACD: {float(last['macdhist']):.2f}")
+        sl = price - 1.5 * atr
+        tp = price + 3 * atr
+        send(
+            f"🟢 <b>SEÑAL DE COMPRA — {nombre}</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"👉 <b>Qué hacer:</b> COMPRAR\n"
+            f"💰 <b>Precio de entrada:</b> {price:.2f}\n"
+            f"🛑 <b>Stop Loss</b> (salir si baja): {sl:.2f}\n"
+            f"🎯 <b>Take Profit</b> (salir si sube): {tp:.2f}\n"
+            f"📊 <b>Por qué:</b> cruce de medias al alza, RSI {rsi:.1f}, MACD positivo\n"
+            f"⏰ Hora NY: {hora}"
+        )
     elif cruce_baj and rsi < 50 and tend_baj and float(last["macdhist"]) < 0 and price > float(last["bb_lo"]):
-        send(f"🔴 <b>{nombre} VENTA</b>\nPrecio: {price:.2f}\nSL: {price+1.5*atr:.2f}\nTP: {price-3*atr:.2f}\nRSI: {rsi:.1f}\nMACD: {float(last['macdhist']):.2f}")
+        sl = price + 1.5 * atr
+        tp = price - 3 * atr
+        send(
+            f"🔴 <b>SEÑAL DE VENTA — {nombre}</b>\n"
+            f"━━━━━━━━━━━━━━\n"
+            f"👉 <b>Qué hacer:</b> VENDER\n"
+            f"💰 <b>Precio de entrada:</b> {price:.2f}\n"
+            f"🛑 <b>Stop Loss</b> (salir si sube): {sl:.2f}\n"
+            f"🎯 <b>Take Profit</b> (salir si baja): {tp:.2f}\n"
+            f"📊 <b>Por qué:</b> cruce de medias a la baja, RSI {rsi:.1f}, MACD negativo\n"
+            f"⏰ Hora NY: {hora}"
+        )
     else:
         gap = abs(float(last["ema9"]) - float(last["ema21"]))
         prev_gap = abs(float(prev["ema9"]) - float(prev["ema21"]))
         if gap < 0.15 * atr and prev_gap >= 0.15 * atr:
-            send(f"⚠️ <b>Posible señal {nombre}</b>\nLas medias se están acercando.\nPrecio: {price:.2f}\nRSI: {rsi:.1f}")
+            send(
+                f"⚠️ <b>AVISO PREVIO — {nombre}</b>\n"
+                f"Las medias se están acercando. Puede formarse una señal pronto.\n"
+                f"Precio: {price:.2f}\n"
+                f"RSI: {rsi:.1f}\n"
+                f"⏰ Hora NY: {hora}"
+            )
 
 def main():
     for nombre, ticker in SYMBOLS.items():
