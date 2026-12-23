@@ -1,4 +1,4 @@
-import os, requests
+import os, time, requests
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import yfinance as yf
@@ -17,11 +17,19 @@ INTERVAL, PERIOD = "15m", "5d"
 NY = ZoneInfo("America/New_York")
 
 def send(text):
-    requests.post(
-        f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-        json={"chat_id": CHAT, "text": text, "parse_mode": "HTML"},
-        timeout=20,
-    )
+    for intento in range(3):
+        try:
+            r = requests.post(
+                f"https://api.telegram.org/bot{TOKEN}/sendMessage",
+                json={"chat_id": CHAT, "text": text, "parse_mode": "HTML"},
+                timeout=20,
+            )
+            if r.status_code == 200:
+                return True
+        except Exception as e:
+            print("Error enviando:", e)
+        time.sleep(3)
+    return False
 
 def analizar(nombre, ticker):
     df = yf.download(ticker, period=PERIOD, interval=INTERVAL, progress=False)
@@ -88,7 +96,10 @@ def analizar(nombre, ticker):
 
 def main():
     for nombre, ticker in SYMBOLS.items():
-        analizar(nombre, ticker)
+        try:
+            analizar(nombre, ticker)
+        except Exception as e:
+            print(nombre, "error:", e)
 
 if __name__ == "__main__":
     main()
